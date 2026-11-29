@@ -202,7 +202,8 @@ jobs:
             example* \
             pcfg/ \
             bridges/ \
-            '-xr!*.so'
+            '-xr!*.so' \
+            || [ $? -eq 1 ]
           echo "archive_path=./$ARCHIVE_NAME" >> $GITHUB_OUTPUT
 
       - name: Create Release
