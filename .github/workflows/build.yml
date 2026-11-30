@@ -186,6 +186,7 @@ jobs:
           7z a ../$ARCHIVE_NAME \
             hashcat.exe \
             hashcat.dll \
+            hashcat-*.dll \
             hashcat.hcstat2 \
             OpenCL/ \
             modules/*.dll \
