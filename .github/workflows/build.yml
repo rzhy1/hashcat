@@ -288,9 +288,9 @@ jobs:
             nvrtc-builtins64_135.dll
             NVRTC-SHA256SUMS.txt
             hashcat.hcstat2
-            liblzma/*.dll
-            libzstd/*.dll
-            zlib/*.dll
+            liblzma*.dll
+            libzstd*.dll
+            zlib*.dll
             OpenCL/
             modules/*.dll
             rules/
