@@ -212,8 +212,8 @@ jobs:
           VERSION_STRING="${BASE_VERSION}-$(date +%Y%m%d)"
           echo "version=${VERSION_STRING}" >> "$GITHUB_OUTPUT"
 
-      # 固定 CUDA 13.4.92，避免不同构建获取到不同 NVRTC/PTX 版本。
-      - name: Bundle CUDA 13.4 NVRTC DLLs
+      # 固定 CUDA 13.2.51，避免不同构建获取到不同 NVRTC/PTX 版本。
+      - name: Bundle CUDA 13.2 NVRTC DLLs
         if: ${{ steps.check_upstream.outputs.skip != 'true' }}
         shell: bash
         run: |
@@ -231,24 +231,29 @@ jobs:
             --implementation py \
             --abi none \
             --dest "$WHEEL_DIR" \
-            nvidia-cuda-nvrtc==13.4.92
+            nvidia-cuda-nvrtc==13.2.51
 
-          WHEEL="$WHEEL_DIR/nvidia_cuda_nvrtc-13.4.92-py3-none-win_amd64.whl"
+          WHEEL="$WHEEL_DIR/nvidia_cuda_nvrtc-13.2.51-py3-none-win_amd64.whl"
           test -s "$WHEEL"
 
-          echo "6af7ac5372920f6a7a560d0699348560fe44cb52c1d722d6afd3119f8af948c4  $WHEEL" \
+          echo "01edf375ef3860210c4473b70384061a7eff24a1fd64e3196de87c595cb9fe5f  $WHEEL" \
             | sha256sum --check -
 
           python3 -m zipfile -e "$WHEEL" "$EXTRACT_DIR"
 
           NVRTC=$(find "$EXTRACT_DIR" -type f -name 'nvrtc64_130_0.dll' -print -quit)
-          BUILTINS=$(find "$EXTRACT_DIR" -type f -name 'nvrtc-builtins64_134.dll' -print -quit)
+          BUILTINS=$(find "$EXTRACT_DIR" -type f -name 'nvrtc-builtins64_132.dll' -print -quit)
           test -n "$NVRTC" && test -s "$NVRTC"
           test -n "$BUILTINS" && test -s "$BUILTINS"
 
-          cp "$NVRTC" hashcat/
-          cp "$BUILTINS" hashcat/
-          sha256sum hashcat/nvrtc64_130_0.dll hashcat/nvrtc-builtins64_134.dll
+          cp "$NVRTC" hashcat/nvrtc64_130_0.dll
+          cp "$BUILTINS" hashcat/nvrtc-builtins64_132.dll
+          (
+            cd hashcat
+            sha256sum nvrtc64_130_0.dll nvrtc-builtins64_132.dll > NVRTC-SHA256SUMS.txt
+            sha256sum --check NVRTC-SHA256SUMS.txt
+            cat NVRTC-SHA256SUMS.txt
+          )
 
       - name: Package Release Artifact
         if: ${{ steps.check_upstream.outputs.skip != 'true' }}
@@ -261,7 +266,7 @@ jobs:
           # 当前上游生成的是 hashcat-<版本>.dll，不存在固定名称 hashcat.dll。
           test -s hashcat.exe
           test -s nvrtc64_130_0.dll
-          test -s nvrtc-builtins64_134.dll
+          test -s nvrtc-builtins64_132.dll
           shopt -s nullglob
           versioned_dlls=(hashcat-*.dll)
           if [ "${#versioned_dlls[@]}" -eq 0 ]; then
@@ -280,7 +285,8 @@ jobs:
             hashcat.exe
             hashcat-*.dll
             nvrtc64_130_0.dll
-            nvrtc-builtins64_134.dll
+            nvrtc-builtins64_132.dll
+            NVRTC-SHA256SUMS.txt
             hashcat.hcstat2
             OpenCL/
             modules/*.dll
