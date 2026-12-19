@@ -223,20 +223,20 @@ jobs:
           EXTRACT_DIR="$RUNNER_TEMP/cuda-nvrtc"
           mkdir -p "$WHEEL_DIR" "$EXTRACT_DIR"
 
-          python3 -m pip download \\
-            --only-binary=:all: \\
-            --no-deps \\
-            --platform win_amd64 \\
-            --python-version 3 \\
-            --implementation py \\
-            --abi none \\
-            --dest "$WHEEL_DIR" \\
+          python3 -m pip download \
+            --only-binary=:all: \
+            --no-deps \
+            --platform win_amd64 \
+            --python-version 3 \
+            --implementation py \
+            --abi none \
+            --dest "$WHEEL_DIR" \
             nvidia-cuda-nvrtc==13.4.92
 
           WHEEL="$WHEEL_DIR/nvidia_cuda_nvrtc-13.4.92-py3-none-win_amd64.whl"
           test -s "$WHEEL"
 
-          echo "6af7ac5372920f6a7a560d0699348560fe44cb52c1d722d6afd3119f8af948c4  $WHEEL" \\
+          echo "6af7ac5372920f6a7a560d0699348560fe44cb52c1d722d6afd3119f8af948c4  $WHEEL" \
             | sha256sum --check -
 
           python3 -m zipfile -e "$WHEEL" "$EXTRACT_DIR"
