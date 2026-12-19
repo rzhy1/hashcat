@@ -327,6 +327,11 @@ jobs:
           test -s hashcat.exe
           test -s nvrtc64_130_0.dll
           test -s nvrtc-builtins64_135.dll
+          test -s liblzma.dll
+          test -s libzstd.dll
+          test -s zlib1.dll
+          test -s COMPRESSION-SHA256SUMS.txt
+          sha256sum --check COMPRESSION-SHA256SUMS.txt
           shopt -s nullglob
           versioned_dlls=(hashcat-*.dll)
           if [ "${#versioned_dlls[@]}" -eq 0 ]; then
@@ -347,6 +352,7 @@ jobs:
             nvrtc64_130_0.dll
             nvrtc-builtins64_135.dll
             NVRTC-SHA256SUMS.txt
+            COMPRESSION-SHA256SUMS.txt
             hashcat.hcstat2
             liblzma*.dll
             libzstd*.dll
