@@ -219,33 +219,56 @@ jobs:
         run: |
           set -euo pipefail
           cd hashcat/
+
+          # 当前上游生成的是 hashcat-<版本>.dll，不存在固定名称 hashcat.dll。
           test -s hashcat.exe
-          test -s hashcat.dll
+          shopt -s nullglob
+          versioned_dlls=(hashcat-*.dll)
+          if [ "${#versioned_dlls[@]}" -eq 0 ]; then
+            echo "::error::未找到 hashcat-*.dll，构建产物不完整"
+            exit 1
+          fi
+          for dll in "${versioned_dlls[@]}"; do
+            test -s "$dll"
+          done
 
           ARCHIVE_NAME="hashcat_${{ steps.get_version.outputs.version }}.7z"
-          7z a "../$ARCHIVE_NAME" \
-            hashcat.exe \
-            hashcat.dll \
-            hashcat-*.dll \
-            hashcat.hcstat2 \
-            OpenCL/ \
-            modules/*.dll \
-            rules/ \
-            feeds/*.dll \
-            masks/ \
-            charsets/ \
-            tunings/ \
-            docs/ \
-            Python/ \
-            tools/*.py \
-            tools/*.pl \
-            extra/ \
-            example* \
-            pcfg/ \
-            bridges/ \
-            '-xr!*.so' \
-            || [ "$?" -eq 1 ]
 
+          # 通配符使用 nullglob；仅把实际存在的文件/目录交给 7z，
+          # 避免某个可选文件缺失导致 7z 返回错误。
+          candidates=(
+            hashcat.exe
+            hashcat-*.dll
+            hashcat.hcstat2
+            OpenCL/
+            modules/*.dll
+            rules/
+            feeds/*.dll
+            masks/
+            charsets/
+            tunings/
+            docs/
+            Python/
+            tools/*.py
+            tools/*.pl
+            extra/
+            example*
+            pcfg/
+            bridges/
+          )
+          package_items=()
+          for item in "${candidates[@]}"; do
+            if [ -e "$item" ]; then
+              package_items+=("$item")
+            fi
+          done
+
+          if [ "${#package_items[@]}" -eq 0 ]; then
+            echo "::error::没有可打包的文件"
+            exit 1
+          fi
+
+          7z a -t7z "../$ARCHIVE_NAME" "${package_items[@]}" '-xr!*.so'
           test -s "../$ARCHIVE_NAME"
           7z t "../$ARCHIVE_NAME"
           echo "archive_path=./$ARCHIVE_NAME" >> "$GITHUB_OUTPUT"
