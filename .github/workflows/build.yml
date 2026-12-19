@@ -255,10 +255,8 @@ jobs:
             cat NVRTC-SHA256SUMS.txt
           )
 
-      # 直接使用 MSYS2 官方 MinGW-w64 x64 预编译包，不编译 xz/zstd/zlib。
-      # liblzma-5.dll 按 Hashcat Windows 包的约定重命名为 liblzma.dll。
-      # 直接使用 MSYS2 官方 MinGW-w64 x64 预编译包，不编译 xz/zstd/zlib。
-      # liblzma-5.dll 按 Hashcat Windows 包的约定重命名为 liblzma.dll。
+      # 直接使用官方预编译二进制包，不编译 xz/zstd/zlib。
+      # liblzma.dll 必须从 Windows 包中筛选出 x86-64 PE 版本。
       - name: Bundle prebuilt compression DLLs
         if: ${{ steps.check_upstream.outputs.skip != 'true' }}
         shell: bash
@@ -288,8 +286,21 @@ jobs:
           XZ_EXTRACT_DIR="$RUNNER_TEMP/xz-5.8.5"
           mkdir -p "$XZ_EXTRACT_DIR"
           7z x -y "$DOWNLOAD_DIR/xz-5.8.5-windows.zip" "-o$XZ_EXTRACT_DIR" >/dev/null
-          XZ_DLL=$(find "$XZ_EXTRACT_DIR" -type f -iname 'liblzma.dll' -print -quit)
-          test -n "$XZ_DLL"
+          # Windows ZIP 可能同时包含不同架构的 DLL，不能直接取 find 返回的第一个文件。
+          XZ_DLL=""
+          while IFS= read -r -d '' candidate; do
+            if x86_64-w64-mingw32-objdump -f "$candidate" 2>/dev/null | grep -q 'architecture: i386:x86-64'; then
+              XZ_DLL="$candidate"
+              break
+            fi
+          done < <(find "$XZ_EXTRACT_DIR" -type f -iname 'liblzma.dll' -print0)
+
+          if [ -z "$XZ_DLL" ]; then
+            echo "::error::XZ Windows 包中未找到 x86-64 liblzma.dll"
+            find "$XZ_EXTRACT_DIR" -type f -iname 'liblzma.dll' -print
+            exit 1
+          fi
+          echo "选用 x86-64 liblzma：$XZ_DLL"
           cp "$XZ_DLL" "$STAGE_DIR/liblzma.dll"
           tar --zstd -xOf "$DOWNLOAD_DIR/mingw-w64-x86_64-zstd-1.6.0-1-any.pkg.tar.zst" mingw64/bin/libzstd.dll > "$STAGE_DIR/libzstd.dll"
           tar --zstd -xOf "$DOWNLOAD_DIR/mingw-w64-x86_64-zlib-1.4-3-any.pkg.tar.zst" mingw64/bin/zlib1.dll > "$STAGE_DIR/zlib1.dll"
