@@ -280,8 +280,11 @@ jobs:
           artifacts: ${{ steps.package_release.outputs.archive_path }}
           name: hashcat ${{ steps.get_version.outputs.version }}
           tag: ${{ steps.get_version.outputs.version }}
-          # Release 指向实际编译的上游提交，而不是触发工作流的本仓库提交。
-          commit: ${{ steps.check_upstream.outputs.new_sha }}
+          # Release tag 必须指向本仓库中的提交；上游 SHA 作为说明记录，不能作为本仓库的 commit。
+          commit: ${{ github.sha }}
+          body: |
+            Upstream repository: https://github.com/hashcat/hashcat
+            Upstream commit: ${{ steps.check_upstream.outputs.new_sha }}
           allowUpdates: true
           token: ${{ secrets.GITHUB_TOKEN }}
 
