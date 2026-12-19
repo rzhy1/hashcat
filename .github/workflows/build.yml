@@ -11,17 +11,29 @@ on:
     - cron: "0 0 * * *"
   push:
     branches:
-      - "*"
+      - "**"
     paths:
       - '.github/workflows/build.yml'
+
+# 同一仓库的构建和 Release 操作串行执行，避免定时与手动任务互相覆盖。
+concurrency:
+  group: hashcat-build
+  cancel-in-progress: false
 
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       FORCE_BUILD: ${{ github.event.inputs.force || '0' }}
 
     steps:
+      # 先检出当前仓库。后续上游源码放在独立的 hashcat/ 目录，
+      # 避免 actions/checkout 的 clean 操作删除已经获取的上游源码。
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
       # 只恢复，不自动保存。run_id 作为 primary key 永远不命中，
       # 实际总是通过 restore-keys 前缀拿到最近一次 save 的 .cache
       - name: Restore last upstream SHA cache
@@ -32,17 +44,36 @@ jobs:
           restore-keys: |
             upstream-sha-${{ runner.os }}-
 
-      # 检查上游是否有更新
+      # 获取并保留同一份上游源码，检测和实际编译使用完全相同的 commit。
       - id: check_upstream
         name: Check upstream changes
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p .cache
 
-          # 获取上游最新 commit
-          git clone --depth=1 https://github.com/hashcat/hashcat.git tmprepo
-          NEW_SHA=$(cd tmprepo && git rev-parse HEAD)
-          echo "new_sha=$NEW_SHA" >> $GITHUB_OUTPUT
+          clone_ok=0
+          for attempt in 1 2 3; do
+            echo "[下载] hashcat 上游源码，第 ${attempt}/3 次尝试"
+            rm -rf hashcat
+            if git -c http.connectTimeout=15 \
+                   -c http.lowSpeedLimit=1000 \
+                   -c http.lowSpeedTime=30 \
+                   clone --depth=1 https://github.com/hashcat/hashcat.git hashcat; then
+              clone_ok=1
+              break
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 5))
+            fi
+          done
+          if [ "$clone_ok" -ne 1 ]; then
+            echo "::error::无法获取 hashcat 上游源码（已尝试 3 次）"
+            exit 1
+          fi
+
+          NEW_SHA=$(git -C hashcat rev-parse HEAD)
+          echo "new_sha=$NEW_SHA" >> "$GITHUB_OUTPUT"
           echo "Found upstream NEW_SHA=$NEW_SHA"
 
           if [ -f .cache/last_sha ]; then
@@ -50,32 +81,21 @@ jobs:
           else
             OLD_SHA=""
           fi
-          echo "old_sha=$OLD_SHA" >> $GITHUB_OUTPUT
+          echo "old_sha=$OLD_SHA" >> "$GITHUB_OUTPUT"
           echo "Found cached OLD_SHA=$OLD_SHA"
 
           if [ "${FORCE_BUILD}" = "1" ]; then
             echo "FORCE_BUILD=1 -> 强制编译"
-            echo "skip=false" >> $GITHUB_OUTPUT
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          elif [ "$NEW_SHA" = "$OLD_SHA" ]; then
+            echo "No upstream changes, skipping build."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            rm -rf hashcat
           else
-            if [ "$NEW_SHA" = "$OLD_SHA" ]; then
-              echo "No upstream changes, skipping build."
-              echo "skip=true" >> $GITHUB_OUTPUT
-              rm -rf tmprepo
-              exit 0
-            else
-              echo "skip=false" >> $GITHUB_OUTPUT
-            fi
+            echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
-
-          # 清理临时仓库
-          rm -rf tmprepo
         env:
           FORCE_BUILD: ${{ env.FORCE_BUILD }}
-
-      # 下面的所有构建相关步骤都加上条件
-      - name: Checkout repository
-        if: ${{ steps.check_upstream.outputs.skip != 'true' }}
-        uses: actions/checkout@v7
 
       - name: Install Build Dependencies
         if: ${{ steps.check_upstream.outputs.skip != 'true' }}
@@ -85,14 +105,33 @@ jobs:
             build-essential \
             gcc-mingw-w64-x86-64 \
             g++-mingw-w64-x86-64 \
-            make git zstd python3-dev cmake p7zip-full
+            make git zstd cmake p7zip-full
 
-      - name: Clone Source Code
+      # hashcat/ 已在检查步骤中克隆并固定为 new_sha；这里仅获取 win-iconv。
+      - name: Clone win-iconv
         if: ${{ steps.check_upstream.outputs.skip != 'true' }}
+        shell: bash
         run: |
-          sudo rm -rf hashcat win-iconv
-          git clone https://github.com/hashcat/hashcat.git
-          git clone https://github.com/win-iconv/win-iconv.git
+          set -euo pipefail
+          clone_ok=0
+          for attempt in 1 2 3; do
+            echo "[下载] win-iconv，第 ${attempt}/3 次尝试"
+            rm -rf win-iconv
+            if git -c http.connectTimeout=15 \
+                   -c http.lowSpeedLimit=1000 \
+                   -c http.lowSpeedTime=30 \
+                   clone https://github.com/win-iconv/win-iconv.git win-iconv; then
+              clone_ok=1
+              break
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 5))
+            fi
+          done
+          if [ "$clone_ok" -ne 1 ]; then
+            echo "::error::无法获取 win-iconv（已尝试 3 次）"
+            exit 1
+          fi
 
       # 缓存必须在 clone 之后，否则 hashFiles 找不到 Cargo.lock，key 会是空后缀
       - name: Cache cargo registry + index
@@ -119,8 +158,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-build-
 
-      # 用合法的 targets 输入一次装好 Windows target，
-      # 不再传无效的 override/profile，也删掉单独的 rustup target add 步骤
+      # 用合法的 targets 输入一次装好 Windows target。
       - name: Set up Rust
         if: ${{ steps.check_upstream.outputs.skip != 'true' }}
         uses: dtolnay/rust-toolchain@stable
@@ -140,19 +178,14 @@ jobs:
           sudo make install
           cd ../
 
-      - name: Install Windows Python
-        if: ${{ steps.check_upstream.outputs.skip != 'true' }}
-        run: |
-          wget https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-python-3.12.10-1-any.pkg.tar.zst
-          sudo mkdir -p /opt/win-python
-          sudo tar --zstd -xf mingw-w64-x86_64-python-3.12.10-1-any.pkg.tar.zst -C /opt/win-python
-
+      # 上游源码是全新克隆的工作目录，不需要 make clean。
+      # 上游 Makefile 的 clean 规则会删除 Rust 各 crate 的 target 缓存。
       - name: Build hashcat
         if: ${{ steps.check_upstream.outputs.skip != 'true' }}
         shell: bash
         run: |
+          set -euo pipefail
           cd hashcat/
-          make clean
 
           export CC=x86_64-w64-mingw32-gcc
           export CXX=x86_64-w64-mingw32-g++
@@ -160,7 +193,7 @@ jobs:
           export CFLAGS="-I/opt/win-iconv-64/include -static"
           export LDFLAGS="-L/opt/win-iconv-64/lib -static"
 
-          make -j$(nproc) win \
+          make -j"$(nproc)" win \
             CC=x86_64-w64-mingw32-gcc \
             CXX=x86_64-w64-mingw32-g++ \
             STATIC=1 \
@@ -171,19 +204,26 @@ jobs:
       - name: Get Hashcat Version String
         if: ${{ steps.check_upstream.outputs.skip != 'true' }}
         id: get_version
+        shell: bash
         run: |
+          set -euo pipefail
           cd hashcat/
           BASE_VERSION=$(git describe --tags --always)
           VERSION_STRING="${BASE_VERSION}-$(date +%Y%m%d)"
-          echo "version=${VERSION_STRING}" >> $GITHUB_OUTPUT
+          echo "version=${VERSION_STRING}" >> "$GITHUB_OUTPUT"
 
       - name: Package Release Artifact
         if: ${{ steps.check_upstream.outputs.skip != 'true' }}
         id: package_release
+        shell: bash
         run: |
+          set -euo pipefail
           cd hashcat/
+          test -s hashcat.exe
+          test -s hashcat.dll
+
           ARCHIVE_NAME="hashcat_${{ steps.get_version.outputs.version }}.7z"
-          7z a ../$ARCHIVE_NAME \
+          7z a "../$ARCHIVE_NAME" \
             hashcat.exe \
             hashcat.dll \
             hashcat-*.dll \
@@ -204,8 +244,11 @@ jobs:
             pcfg/ \
             bridges/ \
             '-xr!*.so' \
-            || [ $? -eq 1 ]
-          echo "archive_path=./$ARCHIVE_NAME" >> $GITHUB_OUTPUT
+            || [ "$?" -eq 1 ]
+
+          test -s "../$ARCHIVE_NAME"
+          7z t "../$ARCHIVE_NAME"
+          echo "archive_path=./$ARCHIVE_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Create Release
         if: ${{ steps.check_upstream.outputs.skip != 'true' }}
@@ -214,10 +257,12 @@ jobs:
           artifacts: ${{ steps.package_release.outputs.archive_path }}
           name: hashcat ${{ steps.get_version.outputs.version }}
           tag: ${{ steps.get_version.outputs.version }}
-          commit: ${{ github.sha }} 
+          # Release 指向实际编译的上游提交，而不是触发工作流的本仓库提交。
+          commit: ${{ steps.check_upstream.outputs.new_sha }}
           allowUpdates: true
           token: ${{ secrets.GITHUB_TOKEN }}
 
+      # 只有 Release 成功后才保存 SHA，避免构建/发布失败却误判为已更新。
       - name: Save SHA to cache file
         if: ${{ steps.check_upstream.outputs.skip == 'false' }}
         run: |
