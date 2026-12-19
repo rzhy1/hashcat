@@ -281,7 +281,7 @@ jobs:
 
           # 固定版本和包级 SHA256，避免下载到滚动更新后的不同二进制。
           download_and_verify "https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5-windows.zip" "xz-5.8.5-windows.zip" "af1b1e7a2fab7bece9ea8d3d65e8d944de572db079253ed0ce356fa95b2e4264"
-          download_and_verify "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-zstd-1.5.7-2-any.pkg.tar.zst" "mingw-w64-x86_64-zstd-1.5.7-2-any.pkg.tar.zst" "1add6705b344664f6aca108c85f79ab5bdd9e1162662bb06a4cf40a34f6e0907"
+          download_and_verify "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-zstd-1.6.0-1-any.pkg.tar.zst" "mingw-w64-x86_64-zstd-1.6.0-1-any.pkg.tar.zst" "a923bc374cafd840cc05d7a35cafe84b3a8623469afe47c847ebc77509f82d7d"
           download_and_verify "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-zlib-1.4-3-any.pkg.tar.zst" "mingw-w64-x86_64-zlib-1.4-3-any.pkg.tar.zst" "5b9d8501886814d21a621635c28855737218c21dac97701a71b66e4ae8cd5e7e"
 
           # 从官方二进制包中直接提取 DLL，不运行任何项目的编译流程。
@@ -291,7 +291,7 @@ jobs:
           XZ_DLL=$(find "$XZ_EXTRACT_DIR" -type f -iname 'liblzma.dll' -print -quit)
           test -n "$XZ_DLL"
           cp "$XZ_DLL" "$STAGE_DIR/liblzma.dll"
-          tar --zstd -xOf "$DOWNLOAD_DIR/mingw-w64-x86_64-zstd-1.5.7-2-any.pkg.tar.zst" mingw64/bin/libzstd.dll > "$STAGE_DIR/libzstd.dll"
+          tar --zstd -xOf "$DOWNLOAD_DIR/mingw-w64-x86_64-zstd-1.6.0-1-any.pkg.tar.zst" mingw64/bin/libzstd.dll > "$STAGE_DIR/libzstd.dll"
           tar --zstd -xOf "$DOWNLOAD_DIR/mingw-w64-x86_64-zlib-1.4-3-any.pkg.tar.zst" mingw64/bin/zlib1.dll > "$STAGE_DIR/zlib1.dll"
 
           # 文件名、非空、PE 架构及动态运行库依赖检查。
